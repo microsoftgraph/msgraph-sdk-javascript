@@ -99,6 +99,17 @@ describe("GraphErrorHandler.ts", () => {
 			assert.equal(gError.code, "InvalidError");
 		});
 
+		it("Should use a plain text HTTP error body as the message", async () => {
+			const gError = await GraphErrorHandler.getError("Service Unavailable", 503);
+			assert.equal(gError.message, "Service Unavailable");
+			assert.equal(gError.body, "Service Unavailable");
+		});
+
+		it("Should use the HTTP status when the error body has no message", async () => {
+			const gError = await GraphErrorHandler.getError(null, 500);
+			assert.equal(gError.message, "HTTP 500");
+		});
+
 		it("Should construct some default error", async () => {
 			const gError = await GraphErrorHandler.getError();
 			assert.isTrue(gError instanceof GraphError);
