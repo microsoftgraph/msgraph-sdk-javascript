@@ -105,7 +105,11 @@ export class GraphErrorHandler {
 		} else if (error instanceof Error) {
 			gError = GraphErrorHandler.constructError(error, statusCode, rawResponse);
 		} else {
-			gError = new GraphError(statusCode);
+			let message = "";
+			if (statusCode > 0) {
+				message = typeof error === "string" && error.trim() ? error : `HTTP ${statusCode}`;
+			}
+			gError = new GraphError(statusCode, message);
 			gError.body = error; // if a custom error is passed which is not instance of Error object or a graph API response
 		}
 		if (typeof callback === "function") {
