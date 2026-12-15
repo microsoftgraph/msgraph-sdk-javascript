@@ -56,9 +56,11 @@ export class StreamUpload implements FileObject<NodeStream> {
 				throw new GraphClientError("An error occurred while uploading the stream. Please restart the stream upload from the first byte of the file.");
 			}
 
-			if (range.minValue < this.previousSlice.range.maxValue) {
+			if (range.minValue <= this.previousSlice.range.maxValue) {
 				const previousRangeMin = this.previousSlice.range.minValue;
 				const previousRangeMax = this.previousSlice.range.maxValue;
+				// previousSlice.fileSlice starts at previousRangeMin, so index into it relative to that offset
+				const offset = range.minValue - previousRangeMin;
 
 				// Check if the requested range is same as previously sliced range
 				if (range.minValue === previousRangeMin && range.maxValue === previousRangeMax) {
@@ -72,7 +74,7 @@ export class StreamUpload implements FileObject<NodeStream> {
 				 * Example - Previous slice range - `10 - 20`. Current requested range is `15 - 20`.
 				 */
 				if (range.maxValue === previousRangeMax) {
-					return this.previousSlice.fileSlice.slice(range.minValue, range.maxValue + 1);
+					return this.previousSlice.fileSlice.slice(offset);
 				}
 
 				/**
@@ -81,7 +83,7 @@ export class StreamUpload implements FileObject<NodeStream> {
 				 * Example - Previous slice range - `10 - 20`. Current requested range is `15 - 25`,
 				 * then read the bytes from position 15 to 20 from previousSlice.fileSlice and read bytes from position 21 to 25 from the Readable Stream
 				 */
-				bufs.push(this.previousSlice.fileSlice.slice(range.minValue, previousRangeMax + 1));
+				bufs.push(this.previousSlice.fileSlice.slice(offset));
 
 				rangeSize = range.maxValue - previousRangeMax;
 			}

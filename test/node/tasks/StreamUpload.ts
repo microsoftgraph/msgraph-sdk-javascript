@@ -95,4 +95,38 @@ describe("Stream upload resume", () => {
 		assert.equal(retrySlice.length, retryRangeMax - retryRangeMin + 1);
 		assert.equal(Buffer.compare(slice.slice(retryRangeMin, sliceSize) as Buffer, retrySlice.slice(0, sliceSize - retryRangeMin)), 0);
 	});
+
+	describe("Previous slice does not start at the first byte", () => {
+		const fileBytes = fs.readFileSync(filePath);
+
+		const sliceTwice = async () => {
+			const readStream = fs.createReadStream(filePath, { highWaterMark: totalsize });
+			const upload = new StreamUpload(readStream, fileName, totalsize);
+			await upload.sliceFile({ minValue: 0, maxValue: 9 });
+			const secondSlice = (await upload.sliceFile({ minValue: 10, maxValue: 19 })) as Buffer;
+			assert.equal(Buffer.compare(secondSlice, fileBytes.subarray(10, 20)), 0);
+			return upload;
+		};
+
+		it("New Range.Maximum is equal to previous Range.Maximum", async () => {
+			const upload = await sliceTwice();
+			const retrySlice = (await upload.sliceFile({ minValue: 15, maxValue: 19 })) as Buffer;
+			assert.equal(retrySlice.length, 5);
+			assert.equal(Buffer.compare(retrySlice, fileBytes.subarray(15, 20)), 0);
+		});
+
+		it("New Range.Maximum is greater than previous Range.Maximum", async () => {
+			const upload = await sliceTwice();
+			const retrySlice = (await upload.sliceFile({ minValue: 15, maxValue: 24 })) as Buffer;
+			assert.equal(retrySlice.length, 10);
+			assert.equal(Buffer.compare(retrySlice, fileBytes.subarray(15, 25)), 0);
+		});
+
+		it("New Range.Minimum is the last byte of the previous range", async () => {
+			const upload = await sliceTwice();
+			const retrySlice = (await upload.sliceFile({ minValue: 19, maxValue: 28 })) as Buffer;
+			assert.equal(retrySlice.length, 10);
+			assert.equal(Buffer.compare(retrySlice, fileBytes.subarray(19, 29)), 0);
+		});
+	});
 });
