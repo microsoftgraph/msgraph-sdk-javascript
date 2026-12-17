@@ -25,6 +25,20 @@ export class StreamUpload implements FileObject<NodeStream> {
 	 */
 	private previousSlice: SliceRecord;
 
+	/**
+	 * @private
+	 * Handlers of the read in progress, called by the stream listeners that listenToStream adds.
+	 * They are unset while no read is in progress.
+	 */
+	private onReadable?: () => void;
+	private onEnd?: () => void;
+
+	/**
+	 * @private
+	 * Whether listenToStream has added its listeners to the stream.
+	 */
+	private listening = false;
+
 	public constructor(public content: NodeStream, public name: string, public size: number) {
 		if (!content || !name || !size) {
 			throw new GraphClientError("Please provide the Readable Stream content, name of the file and size of the file");
@@ -114,12 +128,17 @@ export class StreamUpload implements FileObject<NodeStream> {
 			const chunks = [];
 			let remainder = size;
 			let length = 0;
-			this.content.on("end", () => {
+			const settle = () => {
+				this.onReadable = undefined;
+				this.onEnd = undefined;
+			};
+			this.onEnd = () => {
 				if (remainder > 0) {
+					settle();
 					return reject(new GraphClientError("Stream ended before reading required range size"));
 				}
-			});
-			this.content.on("readable", () => {
+			};
+			this.onReadable = () => {
 				/**
 				 * (chunk = this.content.read(size)) can return null if size of stream is less than 'size' parameter.
 				 * Read the remainder number of bytes from the stream iteratively as they are available.
@@ -134,13 +153,39 @@ export class StreamUpload implements FileObject<NodeStream> {
 				}
 
 				if (length === size) {
+					settle();
 					return resolve(Buffer.concat(chunks));
 				}
 
 				if (!this.content || !this.content.readable) {
+					settle();
 					return reject(new GraphClientError("Error encountered while reading the stream during the upload"));
 				}
-			});
+			};
+			this.listenToStream();
+		});
+	}
+
+	/**
+	 * @private
+	 * Adds one "readable" and one "end" listener to the stream for the whole upload, which pass each event to the read in progress.
+	 * A pair of listeners per read would stay on the stream after the read settles and concatenate its chunks into a new Buffer again on every later "readable" event.
+	 * Removing them instead would leave the stream without a "readable" listener between reads, and a "data" listener on it would then drain the stream.
+	 */
+	private listenToStream(): void {
+		if (this.listening) {
+			return;
+		}
+		this.listening = true;
+		this.content.on("end", () => {
+			if (this.onEnd) {
+				this.onEnd();
+			}
+		});
+		this.content.on("readable", () => {
+			if (this.onReadable) {
+				this.onReadable();
+			}
 		});
 	}
 }
