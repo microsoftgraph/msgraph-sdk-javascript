@@ -10,6 +10,7 @@ import "isomorphic-fetch";
 import { assert } from "chai";
 import * as fs from "fs";
 
+import { GraphClientError } from "../../../src/GraphClientError";
 import { StreamUpload } from "../../../src/tasks/FileUploadTask/FileObjectClasses/StreamUpload";
 
 const fileName = "sample_image.jpg";
@@ -94,5 +95,59 @@ describe("Stream upload resume", () => {
 		assert.isDefined(retrySlice);
 		assert.equal(retrySlice.length, retryRangeMax - retryRangeMin + 1);
 		assert.equal(Buffer.compare(slice.slice(retryRangeMin, sliceSize) as Buffer, retrySlice.slice(0, sliceSize - retryRangeMin)), 0);
+	});
+});
+
+describe("Stream upload listeners", () => {
+	const sliceAll = async (upload: StreamUpload, sliceSize: number, afterEachSlice: () => Promise<void> | void) => {
+		const slices: Buffer[] = [];
+		for (let minValue = 0; minValue < totalsize; minValue += sliceSize) {
+			const maxValue = Math.min(minValue + sliceSize, totalsize) - 1;
+			slices.push((await upload.sliceFile({ minValue, maxValue })) as Buffer);
+			await afterEachSlice();
+		}
+		return Buffer.concat(slices);
+	};
+
+	it("Does not add stream listeners for each slice it reads", async () => {
+		const readStream = fs.createReadStream(filePath, { highWaterMark: 8 });
+		const upload = new StreamUpload(readStream, fileName, totalsize);
+		const counts = new Set<string>();
+
+		const content = await sliceAll(upload, 100, () => {
+			counts.add(`${readStream.listenerCount("readable")}/${readStream.listenerCount("end")}`);
+		});
+
+		assert.equal(Buffer.compare(content, fs.readFileSync(filePath)), 0);
+		assert.equal(counts.size, 1);
+	});
+
+	it("Reads slices that match the file when the stream also has a data listener", async () => {
+		const readStream = fs.createReadStream(filePath, { highWaterMark: 1024 });
+		let tappedBytes = 0;
+		readStream.on("data", (chunk: Buffer) => {
+			tappedBytes += chunk.length;
+		});
+		const upload = new StreamUpload(readStream, fileName, totalsize);
+
+		// The pause between slices stands in for uploading each slice.
+		const content = await sliceAll(upload, 64 * 1024, () => new Promise((resolve) => setTimeout(resolve, 1)));
+
+		assert.equal(Buffer.compare(content, fs.readFileSync(filePath)), 0);
+		assert.equal(tappedBytes, totalsize);
+	});
+
+	it("Rejects when the stream ends before the range is read", async () => {
+		const readStream = fs.createReadStream(filePath, { highWaterMark: 8 });
+		const upload = new StreamUpload(readStream, fileName, totalsize + 100);
+
+		let error: unknown;
+		try {
+			await upload.sliceFile({ minValue: 0, maxValue: totalsize + 99 });
+		} catch (e) {
+			error = e;
+		}
+
+		assert.instanceOf(error, GraphClientError);
 	});
 });
