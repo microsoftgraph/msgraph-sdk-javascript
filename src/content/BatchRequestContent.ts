@@ -237,7 +237,8 @@ export class BatchRequestContent {
 		}
 		if (!bodyParsed) {
 			try {
-				if (typeof Blob !== "undefined") {
+				// Node.js defines Blob but not FileReader, so both are needed to take this path
+				if (typeof Blob !== "undefined" && typeof FileReader !== "undefined") {
 					const blob = await request.blob();
 					const reader = new FileReader();
 					body = await new Promise((resolve) => {
@@ -263,8 +264,11 @@ export class BatchRequestContent {
 						reader.readAsDataURL(blob);
 					});
 				} else if (typeof Buffer !== "undefined") {
-					const buffer = await request.buffer();
-					body = buffer.toString("base64");
+					const buffer = Buffer.from(await request.arrayBuffer());
+					// Leave the body undefined for requests that have no payload
+					if (buffer.length > 0) {
+						body = buffer.toString("base64");
+					}
 				}
 				bodyParsed = true;
 			} catch (e) {
